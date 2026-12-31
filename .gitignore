@@ -1,0 +1,13 @@
+bin/
+obj/
+.build/
+dist/
+release/
+.vs/
+*.user
+*.suo
+*.tmp
+*.part
+favorites.json
+.env
+.env.*
