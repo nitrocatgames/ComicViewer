@@ -4,30 +4,36 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media.Imaging;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+
+using Avalonia.Layout;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+namespace ComicViewer;
 
 public partial class Reader:Window
 {
-    [STAThread]
-    public static int Main(string[] args){
-        if(args.Contains("--test-favorites"))return TestFavorites();
-        if(args.Contains("--test-layout"))return TestLayout();
-        if(args.Contains("--test-focus"))return TestFocus();
-        if(args.Contains("--test")) return Test();
-        return new Application().Run(new Reader());
-    }
     public Reader():this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ComicViewer","favorites.json")){}
     Reader(string path){
         favoritesPath=path;
         InitializeComponent();
+        address.PropertyChanged+=(_,change)=>{
+            if(change.Property==TextBox.TextProperty)RefreshStar();
+        };
+        AddHandler(KeyDownEvent,Keys,RoutingStrategies.Tunnel);
+        PropertyChanged+=(_,change)=>{
+            if(change.Property==WindowStateProperty && fullscreen && WindowState!=WindowState.FullScreen && WindowState!=WindowState.Minimized)
+                SetChrome(false);
+        };
         LoadFavorites();
         address.Text=Site.Example;
         address.SelectAll();
         Activated+=(_,_)=>{if(fullscreen)canvas.Focus();};
-        Closed+=(_,_)=>{reading.Cancel();saving?.Cancel();};
+        Closed+=(_,_)=>{reading.Cancel();saving?.Cancel();ClearCache();};
     }
     Episode[] items=Array.Empty<Episode>();
     Page[] pages=Array.Empty<Page>();
@@ -39,9 +45,9 @@ public partial class Reader:Window
     readonly HashSet<int> widePages=new();
     readonly HashSet<int> singlePages=new();
     WindowState previousState;
-    Visibility previousSide;
+    bool previousSide;
     bool fullscreen;
-    readonly Dictionary<int,BitmapImage> cache=new();
+    readonly Dictionary<int,Bitmap> cache=new();
     Episode? Current=>episodes.SelectedItem as Episode;
 
     async Task Run(Func<CancellationToken,Task> work){
@@ -60,14 +66,14 @@ public partial class Reader:Window
         }
         finally{if(!token.IsCancellationRequested) busy=false;}
     }
-    async void Open(object sender,RoutedEventArgs e){
-        side.Visibility=Visibility.Visible;
+    async void Open(object? sender,RoutedEventArgs e){
+        side.IsVisible=true;
         episodes.ItemsSource=null;
         items=Array.Empty<Episode>();
         save.IsEnabled=saving!=null;
         count.Text="";
         series.Text="작품 목록";
-        cache.Clear();
+        ClearCache();
         await Run(async ct=>{
             var root=AddressUri()??throw new InvalidDataException("HTTP 또는 HTTPS 주소를 입력하세요.");
             var title=Site.Name(root);
@@ -80,31 +86,30 @@ public partial class Reader:Window
             episodes.ItemsSource=items;
             save.IsEnabled=true;
             status.Text="왼쪽에서 읽을 회차를 선택하세요.";
-            if(address.IsKeyboardFocusWithin)canvas.Focus();
+            canvas.Focus();
         });
     }
-    void Choose(object sender,SelectionChangedEventArgs e){
+    void Choose(object? sender,SelectionChangedEventArgs e){
         if(Current is not {} episode)return;
         episodes.ScrollIntoView(episode);
         history.Clear();
         widePages.Clear();
         singlePages.Clear();
-        cache.Clear();
+        ClearCache();
         pages=Array.Empty<Page>();
         start=length=0;
         ShowPages();
     }
-    static BitmapImage Decode(byte[] data){
+    static Bitmap Decode(byte[] data){
         using var stream=new MemoryStream(data);
-        var bitmap=new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption=BitmapCacheOption.OnLoad;
-        bitmap.StreamSource=stream;
-        bitmap.EndInit();
-        bitmap.Freeze();
-        return bitmap;
+        return new Bitmap(stream);
     }
-    static bool Wide(BitmapImage image)=>image.PixelWidth>image.PixelHeight;
+    void ClearCache(){
+        spread.Children.Clear();
+        foreach(var bitmap in cache.Values)bitmap.Dispose();
+        cache.Clear();
+    }
+    static bool Wide(Bitmap image)=>image.PixelSize.Width>image.PixelSize.Height;
     async void ShowPages(){
         if(Current is not {} episode)return;
         length=0;
@@ -114,14 +119,14 @@ public partial class Reader:Window
                 ct.ThrowIfCancellationRequested();
                 pages=result;
             }
-            async Task<BitmapImage> Load(int i){
+            async Task<Bitmap> Load(int i){
                 if(cache.TryGetValue(i,out var image))return image;
                 var data=await Site.Read(pages[i],episode.Link,ct);
                 image=await Task.Run(()=>Decode(data),ct);
-                ct.ThrowIfCancellationRequested();
+                if(ct.IsCancellationRequested){image.Dispose();ct.ThrowIfCancellationRequested();}
                 return cache[i]=image;
             }
-            foreach(var key in cache.Keys.Where(k=>Math.Abs(k-start)>2).ToArray()) cache.Remove(key);
+            foreach(var key in cache.Keys.Where(k=>Math.Abs(k-start)>2).ToArray()) {cache[key].Dispose();cache.Remove(key);}
             if(Wide(await Load(start))) widePages.Add(start);
             if(!Single(start)&&start+1<pages.Length&&Wide(await Load(start+1)))
                 widePages.Add(start+1);
@@ -138,38 +143,28 @@ public partial class Reader:Window
     bool CanPair(int i)=>i+1<pages.Length&&!widePages.Contains(i)&&!widePages.Contains(i+1);
     int PageCount(int i)=>CanPair(i)&&!singlePages.Contains(i)?2:1;
 
-    void TogglePages(object sender,RoutedEventArgs e){
+    void TogglePages(object? sender,RoutedEventArgs e){
         if(Current==null||busy||length==0||!CanPair(start))return;
         if(!singlePages.Add(start))singlePages.Remove(start);
         canvas.Focus();
         ShowPages();
     }
-    void Fullscreen(object sender,RoutedEventArgs e){
-        fullscreen=!fullscreen;
-        if(fullscreen){
-            previousSide=side.Visibility;
-            previousState=WindowState;
-            canvas.Focus();
-            header.Visibility=footer.Visibility=side.Visibility=Visibility.Collapsed;
-            WindowState=WindowState.Normal;
-            WindowStyle=WindowStyle.None;
-            ResizeMode=ResizeMode.NoResize;
-            WindowState=WindowState.Maximized;
-        }else{
-            WindowState=WindowState.Normal;
-            ResizeMode=ResizeMode.CanResize;
-            WindowStyle=WindowStyle.SingleBorderWindow;
-            WindowState=previousState;
-            header.Visibility=footer.Visibility=Visibility.Visible;
-            side.Visibility=previousSide;
-        }
-        canvas.Focus();
-        Dispatcher.InvokeAsync(()=>{
-            if(IsActive && (fullscreen || !IsKeyboardFocusWithin))canvas.Focus();
-        },System.Windows.Threading.DispatcherPriority.Input);
+    void SetChrome(bool full){
+        fullscreen=full;
+        header.IsVisible=footer.IsVisible=!full;
+        side.IsVisible=!full&&previousSide;
+        Dispatcher.UIThread.Post(()=>canvas.Focus());
     }
-    void ExitFullscreen(object sender,MouseButtonEventArgs e){
-        if(fullscreen)Fullscreen(sender,e);
+    void Fullscreen(object? sender,RoutedEventArgs e){
+        if(!fullscreen){
+            previousSide=side.IsVisible;
+            previousState=WindowState;
+            SetChrome(true);
+            WindowState=WindowState.FullScreen;
+        }else{
+            SetChrome(false);
+            WindowState=previousState;
+        }
     }
     void Draw(){
         spread.Children.Clear();
@@ -190,26 +185,28 @@ public partial class Reader:Window
         else return;
         ShowPages();
     }
-    void Retry(object sender,RoutedEventArgs e){
+    void Retry(object? sender,RoutedEventArgs e){
         if(Current==null)Open(sender,e);
-        else{cache.Clear();ShowPages();}
+        else{ClearCache();ShowPages();}
     }
-    void Toggle(object sender,RoutedEventArgs e)=>side.Visibility=side.IsVisible?Visibility.Collapsed:Visibility.Visible;
-    void Flip(object sender,RoutedEventArgs e){
+    void Toggle(object? sender,RoutedEventArgs e)=>side.IsVisible=!side.IsVisible;
+    void Flip(object? sender,RoutedEventArgs e){
         rtl=!rtl;
         direction.Content=rtl?"우 → 좌":"좌 → 우";
         if(Current!=null&&!busy&&length>0)Draw();
     }
-    void LeftClick(object sender,RoutedEventArgs e)=>MovePage(rtl);
-    void RightClick(object sender,RoutedEventArgs e)=>MovePage(!rtl);
-    void Wheel(object sender,MouseWheelEventArgs e)=>MovePage(e.Delta<0);
-    void Turn(object sender,MouseButtonEventArgs e){
+    void LeftClick(object? sender,RoutedEventArgs e)=>MovePage(rtl);
+    void RightClick(object? sender,RoutedEventArgs e)=>MovePage(!rtl);
+    void Wheel(object? sender,PointerWheelEventArgs e)=>MovePage(e.Delta.Y<0);
+    void Turn(object? sender,PointerReleasedEventArgs e){
+        if(e.InitialPressMouseButton==MouseButton.Right){if(fullscreen)Fullscreen(sender,e);return;}
+        if(e.InitialPressMouseButton!=MouseButton.Left)return;
         canvas.Focus();
-        MovePage((e.GetPosition(canvas).X<canvas.ActualWidth/2)==rtl);
+        MovePage((e.GetPosition(canvas).X<canvas.Bounds.Width/2)==rtl);
     }
-    void Keys(object sender,KeyEventArgs e){
+    void Keys(object? sender,KeyEventArgs e){
         if(e.Key==Key.F11 || (fullscreen&&e.Key==Key.Escape)){
-            if(!e.IsRepeat)Fullscreen(sender,e);
+            Fullscreen(sender,e);
             e.Handled=true;
             return;
         }
@@ -221,7 +218,7 @@ public partial class Reader:Window
         }
         switch(e.Key){
             case Key.V:
-                if(!e.IsRepeat)TogglePages(sender,e);
+                TogglePages(sender,e);
                 break;
             case Key.Tab:Toggle(sender,e);break;
             case Key.Left:MovePage(rtl);break;
@@ -236,12 +233,13 @@ public partial class Reader:Window
         var s=new string(name.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?'_':c).Take(65).ToArray()).TrimEnd(' ','.');
         return s.Length==0?"Comic":s;
     }
-    async void Download(object sender,RoutedEventArgs e){
+    async void Download(object? sender,RoutedEventArgs e){
         if(saving!=null){saving.Cancel();return;}
-        using var dialog=new System.Windows.Forms.FolderBrowserDialog{Description="전체 회차 저장 위치"};
-        if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
         var all=items;
-        var folder=Path.Combine(dialog.SelectedPath,Safe(series.Text));
+        var name=Safe(series.Text??"Comic");
+        var folders=await StorageProvider.OpenFolderPickerAsync(new(){Title="전체 회차 저장 위치"});
+        if(folders.FirstOrDefault()?.TryGetLocalPath() is not {} selected)return;
+        var folder=Path.Combine(selected,name);
         saving=new();
         var ct=saving.Token;
         save.Content="다운로드 취소";
@@ -272,67 +270,14 @@ public partial class Reader:Window
                 ct.ThrowIfCancellationRequested();
             }
             progress.Text=errors.Count==0?$"{all.Length}개 회차 저장 완료":$"{errors.Count}개 회차 실패";
-            if(errors.Count>0)MessageBox.Show(string.Join("\n",errors.Take(10))+"\n같은 폴더에 다시 다운로드하면 이어받습니다.");
+            if(errors.Count>0)status.Text=(string.Join("\n",errors.Take(10))+"\n같은 폴더에 다시 다운로드하면 이어받습니다.");
         }catch(OperationCanceledException){progress.Text="취소됨 · 같은 폴더에서 이어받기 가능";}
         catch(Exception ex){progress.Text=ex.Message;}
         finally{saving.Dispose();saving=null;save.Content="↓  전체 다운로드";save.IsEnabled=items.Length>0;}
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool PostMessage(IntPtr hwnd,int message,IntPtr key,IntPtr flags);
-
-    static int TestFocus(){
-        var w=new Reader();
-        var app=new Application();
-        w.ContentRendered+=async (_,_)=>{
-            try{
-                var hwnd=new System.Windows.Interop.WindowInteropHelper(w).Handle;
-                async Task Press(Key key){
-                    var code=(IntPtr)KeyInterop.VirtualKeyFromKey(key);
-                    PostMessage(hwnd,0x100,code,IntPtr.Zero);
-                    PostMessage(hwnd,0x101,code,IntPtr.Zero);
-                    await Task.Delay(250);
-                }
-                w.episodes.SelectionChanged-=w.Choose;
-                w.episodes.Items.Add(new Episode("1화",new Uri(Site.Example)));
-                w.episodes.SelectedIndex=0;
-                w.pages=new Page[3];
-                w.length=2;
-                var pixel=Decode(Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="));
-                for(int i=0;i<3;i++)w.cache[i]=pixel;
-                w.address.Focus();
-                await Press(Key.F11);
-                if(!w.fullscreen||!w.canvas.IsKeyboardFocused)throw new Exception("Fullscreen focus");
-                await Press(Key.V);
-                if(w.start!=0||w.length!=1)throw new Exception("Single page");
-                await Press(Key.Left);
-                if(w.start!=1||w.length!=2)throw new Exception("Shift pair");
-                await Press(Key.Right);
-                if(w.start!=0||w.length!=1)throw new Exception("Return to single");
-                await Press(Key.V);
-                if(w.start!=0||w.length!=2)throw new Exception("Restore pair");
-                await Press(Key.Left);
-                if(w.start!=2||w.length!=1)throw new Exception("Next page");
-                await Press(Key.Right);
-                if(w.start!=0||w.length!=2)throw new Exception("Previous page");
-                await Press(Key.Escape);
-                if(w.fullscreen||!w.canvas.IsKeyboardFocused)throw new Exception("Exit focus");
-                w.fullscreenButton.Focus();
-                w.fullscreenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(250);
-                if(!w.fullscreen||!w.canvas.IsKeyboardFocused)throw new Exception("Button focus");
-                await Press(Key.Left);
-                if(w.start!=2)throw new Exception("Button next page");
-                await Press(Key.Escape);
-                if(w.fullscreen)throw new Exception("Button exit");
-                Console.WriteLine("F11, button, Left, Right, Escape passed");
-                app.Shutdown(0);
-            }catch(Exception ex){Console.Error.WriteLine(ex);app.Shutdown(1);}
-        };
-        return app.Run(w);
-    }
-
-    static int TestLayout(){
+    internal async Task<int> Test(){
+        try{
         Episode[] Rows(params (int id,string title)[] rows)=>Site.Parse(new Uri(Site.Example),
             string.Concat(rows.Select(row=>$"<button onclick=\"location.href='?wr_id={row.id}'\"><div class=\"episode-title\">{row.title}</div></button>"))).ToArray();
         var order=Site.ReadingOrder(new(){
@@ -341,7 +286,8 @@ public partial class Reader:Window
         });
         if(!order.Select(ep=>ep.Title).SequenceEqual(new[]{"1화","2화","단행본 번외편","2부 1화","2부 2화"}))return 7;
         Console.WriteLine("Multi-page reverse order passed");
-        var w=new Reader{pages=new Page[9]};
+        var w=this;
+        w.pages=new Page[9];
         w.widePages.Add(5);
         if(w.PageCount(0)!=2||w.PageCount(4)!=1||w.PageCount(5)!=1)return 1;
         w.singlePages.Add(0);
@@ -350,31 +296,31 @@ public partial class Reader:Window
         if(w.PageCount(6)!=1||w.PageCount(7)!=2||w.PageCount(8)!=1)return 3;
         w.singlePages.Remove(6);
         if(w.PageCount(6)!=2||w.CanPair(5)||w.CanPair(4))return 4;
-        foreach(var state in new[]{Visibility.Visible,Visibility.Collapsed}){
-            w.side.Visibility=state;
-            w.Fullscreen(w,new RoutedEventArgs());
-            if(w.header.Visibility!=Visibility.Collapsed||w.footer.Visibility!=Visibility.Collapsed||
-               w.side.Visibility!=Visibility.Collapsed||w.WindowStyle!=WindowStyle.None)return 5;
-            w.Fullscreen(w,new RoutedEventArgs());
-            if(w.side.Visibility!=state||w.WindowState!=WindowState.Normal||
-               w.footer.Visibility!=Visibility.Visible||w.header.Visibility!=Visibility.Visible)return 6;
-        }
-        Console.WriteLine("Layout tests passed");
-        return 0;
-    }
 
-    static int Test(){
-        var url=new Uri(Site.Example);
-        try{
-            var list=Site.List(url,default).GetAwaiter().GetResult();
-            var images=Site.Pages(list[0],default).GetAwaiter().GetResult();
-            var window=new Reader();
-            for(int i=0;i<2;i++)
-                window.cache[i]=Decode(Site.Read(images[i],list[0].Link,default).GetAwaiter().GetResult());
-            window.length=2;
-            window.Draw();
-            Console.WriteLine($"{list.Length} {list[0].Title} {images.Length} {window.cache[0].PixelWidth}");
-            return list[0].Title.EndsWith("1화") && ((Image)window.spread.Children[1]).Source==window.cache[0]?0:1;
-        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        var favoriteResult=TestFavorites();
+        if(favoriteResult!=0)return 50+favoriteResult;
+        w.singlePages.Clear();
+        w.episodes.SelectionChanged-=w.Choose;
+        w.episodes.ItemsSource=new[]{new Episode("1화",new Uri(Site.Example))};
+        w.episodes.SelectedIndex=0;
+        w.pages=new Page[3];
+        for(int i=0;i<3;i++)w.cache[i]=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(10,20));
+        w.ShowPages();
+        if(w.length!=2||((Image)spread.Children[1]).Source!=cache[0])return 6;
+        void Press(Key key)=>canvas.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=key});
+        Press(Key.F11);
+        await Task.Delay(350);
+        if(!fullscreen||header.IsVisible||!canvas.IsFocused)return 8;
+        Press(Key.V);
+        if(length!=1)return 9;
+        Press(Key.Left);
+        if(start!=1||length!=2)return 10;
+        Press(Key.Right);
+        if(start!=0||length!=1)return 11;
+        Press(Key.Escape);
+        await Task.Delay(250);
+        if(fullscreen||!footer.IsVisible)return 12;
+        return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 99;}
     }
 }

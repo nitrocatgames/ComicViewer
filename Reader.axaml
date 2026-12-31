@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ x:Class="ComicViewer.Reader" Title="Folio   •   ComicViewer 2" Width="1190" Height="790"
+ MinWidth="800" MinHeight="490" Background="#101115" Foreground="#EEEFF5"
+ FontSize="14" WindowStartupLocation="CenterScreen">
+<Window.Styles>
+ <Style Selector="Button">
+  <Setter Property="Background" Value="#30333E"/>
+  <Setter Property="Foreground" Value="White"/>
+  <Setter Property="Padding" Value="14,8"/>
+  <Setter Property="Margin" Value="4"/>
+  <Setter Property="CornerRadius" Value="7"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  <Setter Property="HorizontalAlignment" Value="Stretch"/>
+ </Style>
+ <Style Selector="ListBoxItem"><Setter Property="Padding" Value="10,8"/><Setter Property="CornerRadius" Value="6"/></Style>
+ <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="#574BBD"/></Style>
+</Window.Styles>
+<DockPanel>
+<DockPanel x:Name="header" DockPanel.Dock="Top" Background="#1D1F27" Height="68">
+<Button Click="Toggle" Margin="14,14,4,14" ToolTip.Tip="목록 표시 / 숨기기 (Tab)">☰</Button>
+<TextBlock Text="Folio" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,18,0"/>
+<Button x:Name="favoritesButton" Click="ShowFavorites" DockPanel.Dock="Right" Margin="0,14,16,14">즐겨찾기 ▾</Button>
+<Button Click="Open" DockPanel.Dock="Right" Background="#6757DA" Margin="0,14,8,14">목록 열기</Button>
+<DockPanel Background="#101115" Margin="0,14,10,14">
+<Button x:Name="star" DockPanel.Dock="Right" Click="ToggleFavorite" Background="Transparent" FontSize="22" Margin="0" Padding="10,3" VerticalAlignment="Center">☆</Button>
+<TextBox x:Name="address" Background="Transparent" Foreground="White" BorderThickness="0" Padding="10,0" VerticalContentAlignment="Center" ToolTip.Tip="작품 목록 URL 입력 후 Enter"/>
+</DockPanel>
+</DockPanel>
+<DockPanel x:Name="side" DockPanel.Dock="Left" Background="#191B22" Width="248">
+<TextBlock x:Name="series" DockPanel.Dock="Top" Text="작품 목록" Margin="18,20,18,8" TextWrapping="Wrap" MaxHeight="115" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="16"/>
+<TextBlock DockPanel.Dock="Top" x:Name="count" Margin="18,4,18,12" Foreground="#B6AEFF" Text="회차   ↑"/>
+<Button x:Name="save" DockPanel.Dock="Bottom" Margin="12" Click="Download" IsEnabled="False">↓  전체 다운로드</Button>
+<TextBlock x:Name="progress" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="14,4"/>
+<ListBox x:Name="episodes" SelectionChanged="Choose" Margin="9,0" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+<ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></DataTemplate></ListBox.ItemTemplate>
+</ListBox>
+</DockPanel>
+<DockPanel x:Name="footer" DockPanel.Dock="Bottom" Height="62" Background="#1D1F27">
+<Button x:Name="direction" VerticalAlignment="Center" Margin="8,0" Click="Flip">우 → 좌</Button>
+<Button x:Name="pageMode" VerticalAlignment="Center" Margin="0,0,6,0" Padding="10,9" Click="TogglePages" IsEnabled="False" ToolTip.Tip="현재 화면만 1장 또는 2장으로 전환 (V)">1장 보기</Button>
+<Button x:Name="fullscreenButton" DockPanel.Dock="Right" VerticalAlignment="Center" Click="Fullscreen" ToolTip.Tip="F11 전환 · Esc 또는 마우스 오른쪽 클릭으로 종료" Background="#6757DA" Margin="4,0,8,0">전체화면</Button>
+<Button DockPanel.Dock="Right" VerticalAlignment="Center" Click="Retry" Padding="10,9">새로고침</Button>
+<DockPanel VerticalAlignment="Center" MaxWidth="360">
+<Button x:Name="left" Click="LeftClick">‹</Button>
+<Button x:Name="right" DockPanel.Dock="Right" Click="RightClick">›</Button>
+<TextBlock x:Name="position" TextTrimming="CharacterEllipsis" TextAlignment="Center" VerticalAlignment="Center"/>
+</DockPanel>
+</DockPanel>
+<Grid x:Name="canvas" Focusable="True" PointerReleased="Turn" PointerWheelChanged="Wheel" Background="Transparent">
+<UniformGrid Rows="1" x:Name="spread"/>
+<TextBlock x:Name="status" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="30" Foreground="#BCBECB" FontSize="16" Text="작품 목록 주소를 입력하고 ‘목록 열기’를 누르세요.&#10;&#10;← →  페이지 이동     ·     Tab  회차 목록"/>
+</Grid>
+</DockPanel>
+</Window>

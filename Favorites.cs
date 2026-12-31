@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+
+using Avalonia.Interactivity;
+namespace ComicViewer;
 
 public partial class Reader
 {
@@ -16,7 +19,7 @@ public partial class Reader
     bool favoritesAvailable=true;
 
     Uri? AddressUri(){
-        var value=address.Text.Trim().Replace(@"\&","&");
+        var value=(address.Text??"").Trim().Replace(@"\&","&");
         return Uri.TryCreate(value,UriKind.Absolute,out var uri) &&
             uri.Scheme is "http" or "https" && uri.Host.Length>0 ? uri:null;
     }
@@ -28,7 +31,7 @@ public partial class Reader
                     ??throw new JsonException();
         }catch(Exception ex){
             favoritesAvailable=false;
-            MessageBox.Show("즐겨찾기를 읽지 못했습니다. 기존 파일을 보호하기 위해 저장을 중지합니다.\n"+ex.Message);
+            status.Text=("즐겨찾기를 읽지 못했습니다. 기존 파일을 보호하기 위해 저장을 중지합니다.\n"+ex.Message);
         }
     }
 
@@ -42,7 +45,7 @@ public partial class Reader
             favorites=updated;
             RefreshStar();
         }catch(Exception ex){
-            MessageBox.Show("즐겨찾기를 저장하지 못했습니다.\n"+ex.Message);
+            status.Text=("즐겨찾기를 저장하지 못했습니다.\n"+ex.Message);
         }
     }
 
@@ -53,14 +56,13 @@ public partial class Reader
             SaveFavorites(new(favorites){[key]=title});
     }
 
-    void AddressChanged(object sender,TextChangedEventArgs e)=>RefreshStar();
     void RefreshStar(){
         var uri=AddressUri();
         var saved=uri!=null&&favorites.ContainsKey(uri.AbsoluteUri);
         star.IsEnabled=favoritesAvailable&&uri!=null;
         star.Content=saved?"★":"☆";
         star.Foreground=saved?Brushes.Gold:Brushes.LightGray;
-        star.ToolTip=saved?"즐겨찾기 삭제":"즐겨찾기 추가";
+        ToolTip.SetTip(star,saved?"즐겨찾기 삭제":"즐겨찾기 추가");
     }
 
     void ToggleFavorite(object sender,RoutedEventArgs e){
@@ -72,13 +74,14 @@ public partial class Reader
     }
 
     ContextMenu FavoriteMenu(){
-        var menu=new ContextMenu{PlacementTarget=favoritesButton,Placement=PlacementMode.Bottom,
-            FlowDirection=FlowDirection.RightToLeft,MaxHeight=420,MinWidth=245,VerticalOffset=4};
+        var menu=new ContextMenu{Placement=PlacementMode.Bottom,
+            MaxHeight=420,MinWidth=245,};
         if(favorites.Count==0)
             menu.Items.Add(new MenuItem{Header="주소창의 ☆로 작품을 추가하세요",IsEnabled=false,FlowDirection=FlowDirection.LeftToRight});
         foreach(var (url,name) in favorites.OrderBy(p=>p.Value,StringComparer.CurrentCultureIgnoreCase)){
             var label=new TextBlock{Text=name,TextWrapping=TextWrapping.Wrap,MaxWidth=325,Margin=new Thickness(4,6,8,6)};
-            var item=new MenuItem{Header=label,ToolTip=url,FlowDirection=FlowDirection.LeftToRight};
+            var item=new MenuItem{Header=label,FlowDirection=FlowDirection.LeftToRight};
+            ToolTip.SetTip(item,url);
             item.Click+=(_,_)=>{
                 address.Text=url;
                 Open(this,new RoutedEventArgs());
@@ -87,7 +90,7 @@ public partial class Reader
         }
         return menu;
     }
-    void ShowFavorites(object sender,RoutedEventArgs e)=>FavoriteMenu().IsOpen=true;
+    void ShowFavorites(object sender,RoutedEventArgs e)=>FavoriteMenu().Open(favoritesButton);
 
     static int TestFavorites(){
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
@@ -95,8 +98,8 @@ public partial class Reader
             var w=new Reader(path);
             w.ToggleFavorite(w,new RoutedEventArgs());
             var other=new Reader(path);
-            var first=(MenuItem)other.FavoriteMenu().Items[0];
-            if(!((TextBlock)first.Header).Text.StartsWith("눈을 떠보니")||!Equals(other.star.Content,"★"))return 1;
+            var first=(MenuItem)other.FavoriteMenu().Items[0]!;
+            if(!((TextBlock)first.Header!).Text!.StartsWith("눈을 떠보니")||!Equals(other.star.Content,"★"))return 1;
             other.address.Text="https://example.org/comic";
             if(!Equals(other.star.Content,"☆"))return 2;
             other.ToggleFavorite(other,new RoutedEventArgs());

@@ -1,9 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup>
-<OutputType>WinExe</OutputType>
-<TargetFramework>net7.0-windows</TargetFramework>
-<UseWPF>true</UseWPF>
-<UseWindowsForms>true</UseWindowsForms>
-<Nullable>enable</Nullable>
-</PropertyGroup>
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>2.0.0</Version>
+    <Nullable>enable</Nullable>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <DefaultItemExcludes>$(DefaultItemExcludes);.build/**;release/**;dist/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tools/**/*.cs" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
 </Project>
