@@ -19,7 +19,13 @@ public partial class Reader
     bool favoritesAvailable=true;
 
     Uri? AddressUri(){
-        var value=(address.Text??"").Trim().Replace(@"\&","&");
+        var value=(address.Text??"").Trim().Trim('"');
+        if(Path.IsPathFullyQualified(value)){
+            try{return LocalBooks.Location(value);}
+            catch(ArgumentException){return null;}
+        }
+        value=value.Replace(@"\&","&");
+        if(Uri.TryCreate(value,UriKind.Absolute,out var file)&&file.IsFile)return file;
         return Uri.TryCreate(value,UriKind.Absolute,out var uri) &&
             uri.Scheme is "http" or "https" && uri.Host.Length>0 ? uri:null;
     }
@@ -69,7 +75,7 @@ public partial class Reader
         if(AddressUri() is not {} uri)return;
         var updated=new Dictionary<string,string>(favorites);
         if(!updated.Remove(uri.AbsoluteUri))
-            updated[uri.AbsoluteUri]=titles.GetValueOrDefault(uri.AbsoluteUri)??Site.Name(uri);
+            updated[uri.AbsoluteUri]=titles.GetValueOrDefault(uri.AbsoluteUri)??(uri.IsFile?LocalBooks.Title(uri):Site.Name(uri));
         SaveFavorites(updated);
     }
 
@@ -83,8 +89,7 @@ public partial class Reader
             var item=new MenuItem{Header=label,FlowDirection=FlowDirection.LeftToRight};
             ToolTip.SetTip(item,url);
             item.Click+=(_,_)=>{
-                address.Text=url;
-                Open(this,new RoutedEventArgs());
+                Resume(url);
             };
             menu.Items.Add(item);
         }

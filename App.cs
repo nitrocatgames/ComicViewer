@@ -24,6 +24,8 @@ public class App : Application
             desktop.MainWindow=window;
             if(desktop.Args?.Contains("--self-test")==true)
                 window.Opened+=async (_,_)=>desktop.Shutdown(await window.Test());
+            else
+                window.Opened+=(_,_)=>window.ResumeLast();
         }
         base.OnFrameworkInitializationCompleted();
     }

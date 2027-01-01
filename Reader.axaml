@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- x:Class="ComicViewer.Reader" Title="Folio   •   ComicViewer 2" Width="1190" Height="790"
+ x:Class="ComicViewer.Reader" Icon="/Assets/ComicViewer.png" Title="Folio   •   ComicViewer 2" Width="1190" Height="790"
  MinWidth="800" MinHeight="490" Background="#101115" Foreground="#EEEFF5"
  FontSize="14" WindowStartupLocation="CenterScreen">
 <Window.Styles>
@@ -19,12 +19,15 @@
 <DockPanel>
 <DockPanel x:Name="header" DockPanel.Dock="Top" Background="#1D1F27" Height="68">
 <Button Click="Toggle" Margin="14,14,4,14" ToolTip.Tip="목록 표시 / 숨기기 (Tab)">☰</Button>
-<TextBlock Text="Folio" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,18,0"/>
+<Image Source="/Assets/ComicViewer.png" Width="30" Height="30" Margin="8,0,0,0"/>
+<TextBlock Text="Folio" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,16,0"/>
 <Button x:Name="favoritesButton" Click="ShowFavorites" DockPanel.Dock="Right" Margin="0,14,16,14">즐겨찾기 ▾</Button>
+<Button x:Name="recentButton" Click="ShowRecent" DockPanel.Dock="Right" Margin="0,14,8,14" ToolTip.Tip="최근 읽은 작품에서 이어보기">최근 읽은 작품 ▾</Button>
+<Button Click="OpenFolder" DockPanel.Dock="Right" Margin="0,14,8,14" ToolTip.Tip="작품 또는 회차 폴더 선택">폴더 열기</Button>
 <Button Click="Open" DockPanel.Dock="Right" Background="#6757DA" Margin="0,14,8,14">목록 열기</Button>
 <DockPanel Background="#101115" Margin="0,14,10,14">
 <Button x:Name="star" DockPanel.Dock="Right" Click="ToggleFavorite" Background="Transparent" FontSize="22" Margin="0" Padding="10,3" VerticalAlignment="Center">☆</Button>
-<TextBox x:Name="address" Background="Transparent" Foreground="White" BorderThickness="0" Padding="10,0" VerticalContentAlignment="Center" ToolTip.Tip="작품 목록 URL 입력 후 Enter"/>
+<TextBox x:Name="address" Background="Transparent" Foreground="White" BorderThickness="0" Padding="10,0" VerticalContentAlignment="Center" ToolTip.Tip="작품 목록 URL 또는 폴더 경로 입력 후 Enter"/>
 </DockPanel>
 </DockPanel>
 <DockPanel x:Name="side" DockPanel.Dock="Left" Background="#191B22" Width="248">
@@ -49,7 +52,7 @@
 </DockPanel>
 <Grid x:Name="canvas" Focusable="True" PointerReleased="Turn" PointerWheelChanged="Wheel" Background="Transparent">
 <UniformGrid Rows="1" x:Name="spread"/>
-<TextBlock x:Name="status" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="30" Foreground="#BCBECB" FontSize="16" Text="작품 목록 주소를 입력하고 ‘목록 열기’를 누르세요.&#10;&#10;← →  페이지 이동     ·     Tab  회차 목록"/>
+<TextBlock x:Name="status" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="30" Foreground="#BCBECB" FontSize="16" Text="작품 목록 주소를 입력하거나 ‘폴더 열기’를 누르세요.&#10;&#10;← →  페이지 이동     ·     Tab  회차 목록"/>
 </Grid>
 </DockPanel>
 </Window>

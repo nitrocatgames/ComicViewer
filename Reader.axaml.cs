@@ -67,6 +67,8 @@ public partial class Reader:Window
         finally{if(!token.IsCancellationRequested) busy=false;}
     }
     async void Open(object? sender,RoutedEventArgs e){
+        activeSeries=null;
+        pendingResume=null;
         side.IsVisible=true;
         episodes.ItemsSource=null;
         items=Array.Empty<Episode>();
@@ -75,18 +77,27 @@ public partial class Reader:Window
         series.Text="작품 목록";
         ClearCache();
         await Run(async ct=>{
-            var root=AddressUri()??throw new InvalidDataException("HTTP 또는 HTTPS 주소를 입력하세요.");
-            var title=Site.Name(root);
-            var result=await Site.List(root,ct,name=>title=name);
+            var root=AddressUri()??throw new InvalidDataException("작품 주소나 폴더의 전체 경로를 입력하세요.");
+            var title=root.IsFile?LocalBooks.Title(root):Site.Name(root);
+            var result=root.IsFile?await Task.Run(()=>LocalBooks.List(root,ct),ct)
+                :await Site.List(root,ct,name=>title=name);
             ct.ThrowIfCancellationRequested();
             items=result;
+            activeSeries=root.AbsoluteUri;
             series.Text=title;
             RememberTitle(root,title);
-            count.Text=$"회차 {items.Length}개    ·    오래된 순";
+            count.Text=root.IsFile?$"로컬 폴더  ·  {items.Length}개":$"회차 {items.Length}개    ·    오래된 순";
             episodes.ItemsSource=items;
-            save.IsEnabled=true;
+            save.IsEnabled=!root.IsFile||saving!=null;
             status.Text="왼쪽에서 읽을 회차를 선택하세요.";
             canvas.Focus();
+            if(bookmarks.TryGetValue(activeSeries,out var mark)){
+                var match=FindEpisode(items,mark);
+                if(match!=null){
+                    pendingResume=mark;
+                    episodes.SelectedItem=match;
+                }else status.Text="마지막으로 읽은 회차가 목록에 없습니다. 다른 회차를 선택하세요.";
+            }else if(root.IsFile)episodes.SelectedIndex=0;
         });
     }
     void Choose(object? sender,SelectionChangedEventArgs e){
@@ -98,6 +109,10 @@ public partial class Reader:Window
         ClearCache();
         pages=Array.Empty<Page>();
         start=length=0;
+        if(pendingResume is {} mark){
+            RestorePosition(mark);
+            pendingResume=null;
+        }
         ShowPages();
     }
     static Bitmap Decode(byte[] data){
@@ -115,13 +130,19 @@ public partial class Reader:Window
         length=0;
         await Run(async ct=>{
             if(pages.Length==0){
-                var result=await Site.Pages(episode,ct);
+                var result=episode.Link.IsFile?await Task.Run(()=>LocalBooks.Pages(episode,ct),ct)
+                    :await Site.Pages(episode,ct);
                 ct.ThrowIfCancellationRequested();
                 pages=result;
+                if(start>=pages.Length){
+                    start=pages.Length-1;
+                    while(history.TryPeek(out var prior)&&prior>=start)history.Pop();
+                }
             }
             async Task<Bitmap> Load(int i){
                 if(cache.TryGetValue(i,out var image))return image;
-                var data=await Site.Read(pages[i],episode.Link,ct);
+                var data=episode.Link.IsFile?await File.ReadAllBytesAsync(pages[i].Source.LocalPath,ct)
+                    :await Site.Read(pages[i],episode.Link,ct);
                 image=await Task.Run(()=>Decode(data),ct);
                 if(ct.IsCancellationRequested){image.Dispose();ct.ThrowIfCancellationRequested();}
                 return cache[i]=image;
@@ -137,6 +158,7 @@ public partial class Reader:Window
             status.Text="";
             position.Text=$"{start+1}"+(length==2?$"–{start+2}":"")+$" / {pages.Length}   ·   {episode.Title}";
             Draw();
+            SavePosition();
         });
     }
     bool Single(int i)=>singlePages.Contains(i)||widePages.Contains(i);
@@ -186,7 +208,8 @@ public partial class Reader:Window
         ShowPages();
     }
     void Retry(object? sender,RoutedEventArgs e){
-        if(Current==null)Open(sender,e);
+        if(Current?.Link.IsFile==true&&activeSeries!=null)Resume(activeSeries);
+        else if(Current==null)Open(sender,e);
         else{ClearCache();ShowPages();}
     }
     void Toggle(object? sender,RoutedEventArgs e)=>side.IsVisible=!side.IsVisible;
@@ -194,6 +217,7 @@ public partial class Reader:Window
         rtl=!rtl;
         direction.Content=rtl?"우 → 좌":"좌 → 우";
         if(Current!=null&&!busy&&length>0)Draw();
+        if(Current!=null&&!busy&&length>0)SavePosition();
     }
     void LeftClick(object? sender,RoutedEventArgs e)=>MovePage(rtl);
     void RightClick(object? sender,RoutedEventArgs e)=>MovePage(!rtl);
@@ -273,7 +297,7 @@ public partial class Reader:Window
             if(errors.Count>0)status.Text=(string.Join("\n",errors.Take(10))+"\n같은 폴더에 다시 다운로드하면 이어받습니다.");
         }catch(OperationCanceledException){progress.Text="취소됨 · 같은 폴더에서 이어받기 가능";}
         catch(Exception ex){progress.Text=ex.Message;}
-        finally{saving.Dispose();saving=null;save.Content="↓  전체 다운로드";save.IsEnabled=items.Length>0;}
+        finally{saving.Dispose();saving=null;save.Content="↓  전체 다운로드";save.IsEnabled=items.Length>0&&!items[0].Link.IsFile;}
     }
 
     internal async Task<int> Test(){
@@ -315,11 +339,14 @@ public partial class Reader:Window
         if(length!=1)return 9;
         Press(Key.Left);
         if(start!=1||length!=2)return 10;
+        if(!TestHistory())return 13;
         Press(Key.Right);
         if(start!=0||length!=1)return 11;
         Press(Key.Escape);
         await Task.Delay(250);
         if(fullscreen||!footer.IsVisible)return 12;
+        episodes.SelectionChanged+=Choose;
+        await TestLocalBooks();
         return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 99;}
     }

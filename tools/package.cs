@@ -13,7 +13,7 @@ foreach (var rid in new[]{"win-x64","osx-arm64","osx-x64","linux-x64","linux-arm
 {
     var windows = rid.StartsWith("win");
     var mac = rid.StartsWith("osx");
-    var source = Path.GetFullPath(".build/v2/" + rid);
+    var source = Path.GetFullPath(".build/v"+version+"/" + rid);
     if (!args.Contains("--pack-only"))
     {
         var start = new ProcessStartInfo("dotnet"){
@@ -46,6 +46,7 @@ foreach (var rid in new[]{"win-x64","osx-arm64","osx-x64","linux-x64","linux-arm
                 var plist = new XDocument(new XElement("plist",new XAttribute("version","1.0"),
                     new XElement("dict",new Dictionary<string,string>{
                         ["CFBundleName"]="ComicViewer",["CFBundleExecutable"]="ComicViewer",
+                        ["CFBundleIconFile"]="ComicViewer.icns",
                         ["CFBundleIdentifier"]="io.github.nitrocatgames.comicviewer",
                         ["CFBundlePackageType"]="APPL",["CFBundleVersion"]=version,
                         ["CFBundleShortVersionString"]=version
@@ -55,6 +56,13 @@ foreach (var rid in new[]{"win-x64","osx-arm64","osx-x64","linux-x64","linux-arm
                 plist.Save(stream);
                 stream.Position=0;
                 Write("ComicViewer.app/Contents/Info.plist",stream);
+                using var icon=File.OpenRead("Assets/ComicViewer.icns");
+                Write("ComicViewer.app/Contents/Resources/ComicViewer.icns",icon);
+            }
+            else
+            {
+                using var icon=File.OpenRead("Assets/ComicViewer.png");
+                Write("ComicViewer/ComicViewer.png",icon);
             }
             foreach(var item in Directory.EnumerateFiles(source,"*",SearchOption.AllDirectories))
             {

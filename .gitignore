@@ -9,5 +9,6 @@ release/
 *.tmp
 *.part
 favorites.json
+reading-history.json
 .env
 .env.*
